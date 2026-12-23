@@ -357,6 +357,17 @@ ZTEST_P(crc, test_crc8)
 	zassert_equal(fcs, tc->expected, "0x%02x vs 0x%02x", fcs, tc->expected);
 }
 
+/* These are separate functions, not directly aliased from the default ones */
+ZTEST(crc, test_sw_wrappers)
+{
+	uint8_t test[] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
+
+	zassert_equal(crc16_ansi_sw(test, sizeof(test)), 0x4b37);
+	zassert_equal(crc24_pgp_sw(test, sizeof(test)), 0x0021CF02);
+	zassert_equal(crc32_ieee_sw(test, sizeof(test)), 0xCBF43926);
+	zassert_equal(crc32_mpeg2_sw(test, sizeof(test)), 0x0376E6E7);
+}
+
 ZTEST_SUITE(crc, NULL, NULL, NULL, NULL, NULL);
 ZTEST_INSTANTIATE_TEST_SUITE_P(all, crc, test_crc32_ieee, crc32_ieee_params);
 ZTEST_INSTANTIATE_TEST_SUITE_P(all, crc, test_crc4,       crc4_params);
