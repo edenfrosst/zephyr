@@ -4,8 +4,16 @@
 
 DT_CHOSEN_Z_CRC := zephyr,crc
 
+config CRC_SW
+	bool
+	help
+	  Build the software CRC implementations. Select this instead of CRC
+	  when only the _sw functions are used, so that the hardware CRC
+	  driver is not enabled.
+
 menuconfig CRC
 	bool "Cyclic redundancy check (CRC) Support"
+	select CRC_SW
 	help
 	  Enable use of CRC.
 

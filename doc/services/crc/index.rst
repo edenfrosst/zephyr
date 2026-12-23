@@ -43,6 +43,14 @@ For streaming data processed in chunks, use the "update" variants:
    crc = crc32_ieee_update(crc, chunk2, len2);
    /* Final CRC value is in 'crc' */
 
+When hardware acceleration is enabled, these functions may block while waiting for the CRC device.
+Each one has a ``_sw`` counterpart that always computes the CRC in software, for code that cannot
+block or that only processes a few bytes at a time:
+
+.. code-block:: c
+
+   uint32_t checksum = crc32_ieee_sw(data, sizeof(data));
+
 The generic :c:func:`crc_by_type` function provides a unified interface to select the CRC algorithm
 at runtime.
 

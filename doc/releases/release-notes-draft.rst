@@ -138,6 +138,12 @@ Libraries / Subsystems
     server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
     :ref:`bt_gatt_over_br`.
 
+* CRC
+
+  * Add a ``_sw`` counterpart to each CRC function (e.g. :c:func:`crc32_ieee_sw`) that always
+    computes the CRC in software, for code that cannot block or that only processes a few bytes.
+    See :ref:`crc`.
+
 * Display
 
   * Display timings can be read and set at runtime with

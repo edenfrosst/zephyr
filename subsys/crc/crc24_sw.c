@@ -8,14 +8,20 @@
  */
 
 #include <zephyr/sys/crc.h>
+#include <zephyr/toolchain.h>
 
 uint32_t __weak crc24_pgp(const uint8_t *data, size_t len)
 {
 	return crc24_pgp_update(CRC24_PGP_INITIAL_VALUE, data, len) & CRC24_FINAL_VALUE_MASK;
 }
 
+uint32_t crc24_pgp_sw(const uint8_t *data, size_t len)
+{
+	return crc24_pgp_update_sw(CRC24_PGP_INITIAL_VALUE, data, len) & CRC24_FINAL_VALUE_MASK;
+}
+
 /* CRC-24 implementation from the section 6.1 of the RFC 4880 */
-uint32_t __weak crc24_pgp_update(uint32_t crc, const uint8_t *data, size_t len)
+uint32_t crc24_pgp_update_sw(uint32_t crc, const uint8_t *data, size_t len)
 {
 	int i;
 
@@ -31,6 +37,8 @@ uint32_t __weak crc24_pgp_update(uint32_t crc, const uint8_t *data, size_t len)
 
 	return crc;
 }
+
+__weak FUNC_ALIAS(crc24_pgp_update_sw, crc24_pgp_update, uint32_t);
 
 /** This code is originally extracted from github.com/go-gnss/rtcm,
  * licensed as Apache-2.0.
@@ -80,7 +88,7 @@ static const uint32_t crc24q[] = {
  * @retval 0 if the data-frame contains a checksum and it matches.
  * @retval Result if data-frame does not contain checksum.
  */
-uint32_t crc24q_rtcm3(const uint8_t *data, size_t len)
+uint32_t crc24q_rtcm3_sw(const uint8_t *data, size_t len)
 {
 	uint32_t crc = 0;
 
@@ -90,3 +98,5 @@ uint32_t crc24q_rtcm3(const uint8_t *data, size_t len)
 
 	return crc;
 }
+
+__weak FUNC_ALIAS(crc24q_rtcm3_sw, crc24q_rtcm3, uint32_t);

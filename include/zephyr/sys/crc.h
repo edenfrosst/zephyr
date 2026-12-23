@@ -48,7 +48,7 @@ extern "C" {
 /**
  * @defgroup crc CRC
  * @since 1.8
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup checksum
  * @{
  */
@@ -479,6 +479,163 @@ uint32_t crc24_pgp_update(uint32_t crc, const uint8_t *data, size_t len);
  * @return Result if data-frame does not contain checksum.
  */
 uint32_t crc24q_rtcm3(const uint8_t *data, size_t len);
+
+/**
+ * @name Software-only CRC functions
+ *
+ * Each function computes the same CRC as the function without the @c _sw suffix, but never uses a
+ * CRC device, even when @kconfig{CONFIG_CRC_HW_HANDLER} is enabled. They do not block and do not
+ * perform context switches.
+ *
+ * @{
+ */
+
+/**
+ * @brief Software-only version of @ref crc16
+ *
+ * @copydetails crc16
+ */
+uint16_t crc16_sw(uint16_t poly, uint16_t seed, const uint8_t *src, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc16_reflect
+ *
+ * @copydetails crc16_reflect
+ */
+uint16_t crc16_reflect_sw(uint16_t poly, uint16_t seed, const uint8_t *src, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc8
+ *
+ * @copydetails crc8
+ */
+uint8_t crc8_sw(const uint8_t *src, size_t len, uint8_t polynomial, uint8_t initial_value,
+		bool reversed);
+
+/**
+ * @brief Software-only version of @ref crc16_ccitt
+ *
+ * @copydetails crc16_ccitt
+ */
+uint16_t crc16_ccitt_sw(uint16_t seed, const uint8_t *src, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc16_itu_t
+ *
+ * @copydetails crc16_itu_t
+ */
+uint16_t crc16_itu_t_sw(uint16_t seed, const uint8_t *src, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc16_ansi
+ *
+ * @copydetails crc16_ansi
+ */
+static inline uint16_t crc16_ansi_sw(const uint8_t *src, size_t len)
+{
+	return crc16_reflect_sw(CRC16_REFLECT_POLY, 0xffff, src, len);
+}
+
+/**
+ * @brief Software-only version of @ref crc32_ieee
+ *
+ * @copydetails crc32_ieee
+ */
+uint32_t crc32_ieee_sw(const uint8_t *data, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc32_ieee_update
+ *
+ * @copydetails crc32_ieee_update
+ */
+uint32_t crc32_ieee_update_sw(uint32_t crc, const uint8_t *data, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc32_c
+ *
+ * @copydetails crc32_c
+ */
+uint32_t crc32_c_sw(uint32_t crc, const uint8_t *data, size_t len, bool first_pkt, bool last_pkt);
+
+/**
+ * @brief Software-only version of @ref crc32_k_4_2_update
+ *
+ * @copydetails crc32_k_4_2_update
+ */
+uint32_t crc32_k_4_2_update_sw(uint32_t crc, const uint8_t *data, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc32_mpeg2
+ *
+ * @copydetails crc32_mpeg2
+ */
+uint32_t crc32_mpeg2_sw(const uint8_t *data, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc32_mpeg2_update
+ *
+ * @copydetails crc32_mpeg2_update
+ */
+uint32_t crc32_mpeg2_update_sw(uint32_t crc, const uint8_t *data, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc8_ccitt
+ *
+ * @copydetails crc8_ccitt
+ */
+uint8_t crc8_ccitt_sw(uint8_t initial_value, const void *buf, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc8_rohc
+ *
+ * @copydetails crc8_rohc
+ */
+uint8_t crc8_rohc_sw(uint8_t initial_value, const void *buf, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc7_be
+ *
+ * @copydetails crc7_be
+ */
+uint8_t crc7_be_sw(uint8_t seed, const uint8_t *src, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc4_ti
+ *
+ * @copydetails crc4_ti
+ */
+uint8_t crc4_ti_sw(uint8_t seed, const uint8_t *src, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc4
+ *
+ * @copydetails crc4
+ */
+uint8_t crc4_sw(const uint8_t *src, size_t len, uint8_t polynomial, uint8_t initial_value,
+		bool reversed);
+
+/**
+ * @brief Software-only version of @ref crc24_pgp
+ *
+ * @copydetails crc24_pgp
+ */
+uint32_t crc24_pgp_sw(const uint8_t *data, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc24_pgp_update
+ *
+ * @copydetails crc24_pgp_update
+ */
+uint32_t crc24_pgp_update_sw(uint32_t crc, const uint8_t *data, size_t len);
+
+/**
+ * @brief Software-only version of @ref crc24q_rtcm3
+ *
+ * @copydetails crc24q_rtcm3
+ */
+uint32_t crc24q_rtcm3_sw(const uint8_t *data, size_t len);
+
+/** @} */
 
 /**
  * @brief Compute a CRC checksum, in a generic way.
