@@ -175,6 +175,7 @@ uint32_t crc32_ieee_update_sw(uint32_t crc, const uint8_t *buf, size_t len);
 
 - The existing software implementations (the `__weak` functions in `subsys/crc/crc*_sw.c`) get public names with the existing signatures, so this only adds API.
 - They can't fail, so no new error handling is needed.
+- Tests can compare the hardware and software results on the same device, over random data, lengths, seeds and splits, in addition to the [fixed-value chained and seeded cases](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/tests/subsys/crc/src/main.c) added in #122771. Today, enabling the hardware replaces the software versions.
 - They stay per-algorithm to use the table-driven implementations. A generic function would need the slower bitwise one, unless it recognises the presets and dispatches to them.
 
 *2. Hardware functions*, generic over `crc_algo`, for callers that want a specific device:
@@ -194,8 +195,6 @@ ret = crc_compute(dev, CRC_ALGO_CRC32_IEEE, buf, len, &crc, K_NO_WAIT);
 - The caller passes the device, so there can be several instances and no dependency on `zephyr,crc`.
 - They return an error code, so `-ENOTSUP` reaches the caller. They also take a timeout, so the caller can decide whether to wait for the peripheral or fall back to software.
 - They are inline helpers over `crc_update()`, not new syscalls.
-
-Both implementations are then callable in the same build. Tests can run both on the same buffer and compare the results, in addition to the [fixed-value chained and seeded cases](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/tests/subsys/crc/src/main.c) added in #122771.
 
 **Rollout:** Each step can be a separate PR:
 
