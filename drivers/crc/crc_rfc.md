@@ -67,7 +67,7 @@ In the user API (`sys/crc.h`, #108761):
 - Describe a CRC to drivers by its parameters: `{width, reflected, poly}`, in a struct that can be `const`. Drivers return `-ENOTSUP` for parameters the hardware can't handle.
 - Take a timeout, so a caller can get `-EBUSY` or `-EAGAIN` instead of blocking while the peripheral is in use.
 - Apply the initial value, the final XOR and any extra output reflection once in `subsys/crc`, rather than in each driver.
-- Let callers choose hardware or software at the call site, through either explicit `*_hw(dev, ...)` or explicit `*_sw(...)` functions in `sys/crc.h`. The existing functions keep their signatures and behaviour.
+- Let callers choose hardware or software at the call site, by adding per-algorithm `*_sw()` functions and generic hardware functions that take a device to `sys/crc.h`. The existing functions keep their signatures and behaviour.
 
 Ideally, I'd like this to make it in time for v4.6.
 
@@ -163,27 +163,9 @@ Each algorithm is a preset macro that yields a pointer to a `const` compound lit
 
 These steps run once per result, so doing them in software has a flat overhead.
 
-**`sys/crc.h`:** The existing functions are unchanged, and `CONFIG_CRC_HW_HANDLER` plus the per-algorithm `CONFIG_CRC*` options still decide at build time which of them use the hardware, bounded by `CRC_DRIVER_HAS_*`. `CRC_DRIVER_HAS_*` only controls which functions use the hardware, and doesn't limit what `crc_update()` accepts. Call-site selection can come from either (or both) of two sets of explicit functions:
+**`sys/crc.h`:** The existing functions are unchanged, and `CONFIG_CRC_HW_HANDLER` plus the per-algorithm `CONFIG_CRC*` options still decide at build time which of them use the hardware, bounded by `CRC_DRIVER_HAS_*`. `CRC_DRIVER_HAS_*` only controls which functions use the hardware, and doesn't limit what `crc_update()` accepts. Callers that need a specific implementation get two sets of new functions:
 
-*1. Explicit hardware functions (`*_hw`)*, generic over `crc_algo`:
-
-```c
-int crc_compute_hw(const struct device *dev, const struct crc_algo *algo, const uint8_t *buf,
-		   size_t len, uint32_t *out, k_timeout_t timeout);
-int crc_compute_update_hw(const struct device *dev, const struct crc_algo *algo, uint32_t crc,
-			  const uint8_t *buf, size_t len, uint32_t *out, k_timeout_t timeout);
-
-/* e.g. */
-ret = crc_compute_hw(dev, CRC_ALGO_CRC32_IEEE, buf, len, &crc, K_NO_WAIT);
-```
-
-- They take any `crc_algo`, so algorithms outside the Zephyr `crc_type` catalogue are reachable, and only two functions are added.
-- `crc_compute_update_hw()` takes the previous result, and `subsys/crc` undoes the final XOR and output reflection before continuing. That gives one convention for every algorithm, where the existing functions differ (`crc32_ieee_update()` undoes the XOR itself, `crc16_ccitt()` takes the reflected register value).
-- The caller passes the device, so there can be several instances and no dependency on `zephyr,crc`.
-- They return an error code, so `-ENOTSUP` reaches the caller. They also take a timeout, so the caller can decide whether to wait for the peripheral or fall back to software.
-- They are inline helpers over `crc_update()`, not new syscalls.
-
-*2. Explicit software functions (`*_sw`)*, for every algorithm:
+*1. Software functions (`*_sw`)*, one per algorithm, for callers that must avoid the hardware:
 
 ```c
 uint32_t crc32_ieee_sw(const uint8_t *buf, size_t len);
@@ -193,10 +175,33 @@ uint32_t crc32_ieee_update_sw(uint32_t crc, const uint8_t *buf, size_t len);
 
 - The existing software implementations (the `__weak` functions in `subsys/crc/crc*_sw.c`) get public names with the existing signatures, so this only adds API.
 - They can't fail, so no new error handling is needed.
-- A generic `crc_compute_sw()` would use the bitwise implementation, which is slower than the table-driven per-algorithm functions unless it recognises the presets and dispatches to them.
-- With `*_sw` alone, the hardware path stays behind the existing names, without a device argument or error codes.
+- They stay per-algorithm to use the table-driven implementations. A generic function would need the slower bitwise one, unless it recognises the presets and dispatches to them.
 
-The two aren't exclusive, but one may be enough. Either way, both implementations are callable in the same build (with `*_hw` alone, by leaving the existing functions on software). Tests can then run both on the same buffer and compare the results, in addition to the [fixed-value chained and seeded cases](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/tests/subsys/crc/src/main.c) added in #122771.
+*2. Hardware functions*, generic over `crc_algo`, for callers that want a specific device:
+
+```c
+int crc_compute(const struct device *dev, const struct crc_algo *algo, const uint8_t *buf,
+		size_t len, uint32_t *out, k_timeout_t timeout);
+int crc_compute_update(const struct device *dev, const struct crc_algo *algo, uint32_t crc,
+		       const uint8_t *buf, size_t len, uint32_t *out, k_timeout_t timeout);
+
+/* e.g. */
+ret = crc_compute(dev, CRC_ALGO_CRC32_IEEE, buf, len, &crc, K_NO_WAIT);
+```
+
+- They take any `crc_algo`, so algorithms outside the Zephyr `crc_type` catalogue are reachable, and only two functions are added.
+- `crc_compute_update()` takes the previous result, and `subsys/crc` undoes the final XOR and output reflection before continuing. That gives one convention for every algorithm, where the existing functions differ (`crc32_ieee_update()` undoes the XOR itself, `crc16_ccitt()` takes the reflected register value).
+- The caller passes the device, so there can be several instances and no dependency on `zephyr,crc`.
+- They return an error code, so `-ENOTSUP` reaches the caller. They also take a timeout, so the caller can decide whether to wait for the peripheral or fall back to software.
+- They are inline helpers over `crc_update()`, not new syscalls.
+
+Both implementations are then callable in the same build. Tests can run both on the same buffer and compare the results, in addition to the [fixed-value chained and seeded cases](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/tests/subsys/crc/src/main.c) added in #122771.
+
+**Rollout:** Each step can be a separate PR:
+
+1. The `*_sw` functions, which don't depend on the driver API.
+2. The driver API: `crc_update()`, all in-tree drivers and `subsys/crc`.
+3. `crc_algo` presets, `crc_compute()` and `crc_compute_update()`.
 
 ### Dependencies
 
@@ -204,7 +209,6 @@ This changes `drivers/crc/` (all nine in-tree drivers), `subsys/crc/`, `include/
 
 ### Concerns and Unresolved Questions
 
-- **`*_hw`, `*_sw`, or both?** Both give callers a per-call choice. `*_hw` adds two generic functions with error codes and a device argument. `*_sw` adds one function per algorithm, reusing the existing signatures and table-driven implementations (see Proposed Change).
 - **Should the driver support `refin != refout`?** Proposal: no, `subsys/crc` fixes the output. If reviewers prefer, `crc_cfg` can carry both flags, and hardware that can't mix them returns `-ENOTSUP`.
 - **Is it acceptable to configure the peripheral on every `crc_update()`?** This adds a few register writes per call, which only matters for many small pieces, where software is likely the better choice. The existing `sys/crc.h` functions [already configure it on every call](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/subsys/crc/crc_hardware.c#L21-L46). Proposal: yes.
 - **What should `crc_update()` do in an ISR?** `K_NO_WAIT` avoids waiting for the device, but a driver may still sleep during the calculation, e.g. [STM32 waiting for DMA](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_stm32.c#L219-L220). Proposal: allow ISRs with `K_NO_WAIT`, and require drivers to use a path that doesn't sleep, or return `-EWOULDBLOCK`.
@@ -213,7 +217,7 @@ This changes `drivers/crc/` (all nine in-tree drivers), `subsys/crc/`, `include/
 ### Alternatives Considered
 
 - **`begin`/`update`/`finish`:** The shape of the current driver API, [requested by @pdgendt in #74977](https://github.com/zephyrproject-rtos/zephyr/pull/74977#discussion_r1653106190), and also used by [Mbed OS](https://github.com/ARMmbed/mbed-os/blob/mbed-os-6.17.0/hal/include/hal/crc_api.h) and Zephyr's [crypto hash API](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/include/zephyr/crypto/hash.h#L79). It configures the peripheral once per calculation. With the running value in the peripheral, the device has to stay locked between calls. Crypto drivers such as [Infineon](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crypto/crypto_infineon_mxcrypto.c#L840) and [Bouffalo Lab](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crypto/crypto_bflb_sec_eng_sha.c#L207) avoid that by keeping the state in a session and locking only for each operation. That suits a hash, whose state is a digest, a partial block and a length. A CRC's state fits in a `uint32_t`, so the caller can hold it without a session to allocate and free. If a session is preferred, `crc_ctx` could hold the configuration and running value, with the device locked only inside `update`.
-- **Per-algorithm hardware functions** (`crc32_ieee_hw()`, `crc16_ccitt_hw()`, …) mirroring the existing names. They read like the existing API, but add a function per algorithm and are thin wrappers over `crc_compute_hw()` with a preset. They could be added on top if people want them.
+- **Per-algorithm hardware functions** (`crc32_ieee_hw()`, `crc16_ccitt_hw()`, …) mirroring the existing names. They read like the existing API, but add a function per algorithm and are thin wrappers over `crc_compute()` with a preset. They could be added on top if people want them.
 - **A length threshold in the existing functions:** Buffers shorter than a Kconfig-set length use software, longer ones use the hardware. No API change, but it only accounts for time, not contention for the peripheral. It's compatible with this proposal and could be added on top.
 - **Runtime fallback in the existing functions:** (try the hardware, fall back on `-ENOTSUP`). Every unsupported call starts with a failing `crc_update()`, which is a syscall under userspace. The build-time selection @thenguyenyf pointed to in #108761 avoids that. A fallback in `subsys/crc` was also tried in #124090 and dropped; [@thenguyenyf's view there](https://github.com/zephyrproject-rtos/zephyr/pull/124090#discussion_r4942428075) is that drivers should return an error for what they don't support, and the application should use the software library.
 - **Describe all capabilities in Kconfig:** (e.g. `HAS_CRC16_ANY`). Kconfig can't easily express "any 16-bit polynomial, but reflection only on both sides", or differences between parts that share a compatible, like RA0E1. @thenguyenyf also [objected to capability-only symbols](https://github.com/zephyrproject-rtos/zephyr/pull/124090#discussion_r4944685437) in #124090.
