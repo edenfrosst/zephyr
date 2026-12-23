@@ -18,7 +18,7 @@ cc when posting:
   @sudiiyengar-en     Alif CRC driver (#128062, merged 2026-12-09)
   @amartin-witekio    STM32F1/F2/F4/L1 CRC driver, software fallback question (#124090, open)
 
-Continuation evidence (replaces the nucleo_f767zi TODO; nothing here was run by us):
+Continuation evidence (nothing here was run by us):
 - STM32: confirmed on nucleo_h563zi in #122771 (tests/subsys/crc 15/21 before, 21/21 after).
   Probable cause of #111132, which the stale bot closed without linking a fix.
 - NXP: #127819 on frdm_mcxn947, fixed by #128117. NXP LPC: #129562 on frdm_rw612, fixed by #129596.
@@ -27,7 +27,7 @@ Continuation evidence (replaces the nucleo_f767zi TODO; nothing here was run by 
   hardware (chained and asymmetric-seed cases were added in 06e6c472e0f). If they pass, drop the
   "still affected" claim from the Problem Description.
 
-init-domain evidence, for replies if asked:
+Seed register evidence, for replies if asked (which form each driver converts `*crc` to):
   STM32/SF32LB: reflection on input/output only; RESET copies INIT into DR (RM0456 §24.3.3,
     §24.4.3; RM0351 §15.3.3; UM5201 §12.2.7) -> INIT unreflected
   Silabs: register LSB-first, INIT copied as-is (EFR32xG24 RM §14.3.2, §14.5.5) -> reflected
@@ -37,13 +37,13 @@ init-domain evidence, for replies if asked:
   Alif: driver reverses the seed when reflecting output (#128062) -> INIT unreflected
   TI MSPM0: driver writes the seed as given; expected order not checked
 
-Bugs found while surveying, to be fixed separately (moved out of Concerns; post as a
-follow-up comment or separate issues):
+Bugs found while surveying, to be fixed separately (post as a follow-up comment or separate
+issues):
 - RA0E1 silently computes nothing for polynomials it lacks (RA0E1 UM §24.2.1), and computes reflected results when asked for non-reflected ones, because the FSP's checks are compiled out.
 - The Renesas driver sends `CRC16_ITU_T` and `CRC16_ANSI` down its [32-bit path](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_renesas_ra.c#L148-L153).
 - The Renesas driver complements a `CRC32_IEEE` result in `update`, then [reuses it as the next seed](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_renesas_ra.c#L174), so `CRC32_IEEE` over more than one `update` is wrong.
 
-Implementation-time questions (moved out of Concerns; settle during implementation):
+Implementation-time questions:
 - Does Ambiq's `SECURITY->RESULT` read back complemented? The HAL doesn't say and the datasheet isn't public. @RichardSWheatley, can you confirm? Otherwise a run of `tests/drivers/crc` on `apollo510_evb` will show it.
 -->
 
@@ -53,7 +53,8 @@ The CRC driver API's [`struct crc_ctx`](https://github.com/zephyrproject-rtos/ze
 
 - **`type` duplicates width + polynomial:** Drivers use it to pick a width and/or whitelist polynomials, so hardware that accepts any polynomial (NXP Kinetis/MCX, Silabs 16-bit, TI MSPM0 CRC-P) can't run algorithms outside the `crc_type` enum.
 - **The final XOR isn't part of the API:** Drivers special-case `CRC32_IEEE` in different places ([STM32](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_stm32.c#L250-L253), [Renesas](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_renesas_ra.c#L194-L196), [Silabs](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_silabs_gpcrc.c#L91), [SF32LB](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_sf32lb.c#L91), [NXP](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_nxp.c#L95), [NXP LPC](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_nxp_lpc.c#L90), [Alif](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_alif.c#L181-L183), [TI MSPM0](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_ti_mspm0.c#L257-L262)), and no other algorithm can request one.
-- **The seed's bit order is undefined, so continuing a CRC is easy to get wrong:** `sys/crc.h` [supports using the seed](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/include/zephyr/sys/crc.h#L212-L213) to continue a CRC between calls (e.g. PPP's per-byte checksum in [`modem_ppp.c`](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/subsys/modem/modem_ppp.c#L43)). The driver API doesn't say which bit order the seed is in, and the STM32, NXP and NXP LPC drivers all shipped with the same bug: continuing a reflected CRC gave wrong results (#111132, PPP failing on STM32N6, is a likely case). Each has since been fixed separately in `main` (#122771, #128117, #129596). From reading the code, [SF32LB](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_sf32lb.c#L165) and [Silabs](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_silabs_gpcrc.c#L121) (reflected 16-bit) are still affected (see `init` below).
+- **The seed's bit order is undefined, so continuing a CRC is easy to get wrong:** `sys/crc.h` [supports using the seed](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/include/zephyr/sys/crc.h#L212-L213) to continue a CRC between calls (e.g. PPP's per-byte checksum in [`modem_ppp.c`](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/subsys/modem/modem_ppp.c#L43)). The driver API doesn't say which bit order the seed is in, and the STM32, NXP and NXP LPC drivers all shipped with the same bug: continuing a reflected CRC gave wrong results (#111132, PPP failing on STM32N6, is a likely case). Each has since been fixed separately in `main` (#122771, #128117, #129596). From reading the code, [SF32LB](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_sf32lb.c#L165) and [Silabs](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_silabs_gpcrc.c#L121) (reflected 16-bit) are still affected (see "Bit order of `*crc`" below).
+- **A calculation holds the device between calls:** The running value lives in the peripheral, so the device stays locked [from `crc_begin()` to `crc_finish()`](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/include/zephyr/drivers/crc.h#L208-L258), even while the caller is waiting for more data. A calculation that is never finished blocks every other caller. The API doesn't say who releases the device when `crc_update()` fails; [drivers do it themselves](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_ambiq.c#L46-L50).
 
 In the user API (`sys/crc.h`, #108761):
 
@@ -62,9 +63,10 @@ In the user API (`sys/crc.h`, #108761):
 
 ### Proposed Change (Summary)
 
-- Describe a CRC to drivers by its parameters: `{width, reflected, poly, init}`, with `poly` and `init` both in unreflected (MSB-first) form. Drop `type` and `state`. This also allows making the CRC description `const`.
-- Do the per-result steps (final XOR, output reflection when it differs from input reflection, and the trailing bytes on peripherals that only take whole words) once in `subsys/crc`, to cover hardware differences.
-- Make `crc_begin()` return `-ENOTSUP` for parameters the hardware can't handle, and take a timeout so a caller can get `-EBUSY` or `-EAGAIN` instead of blocking while the peripheral is in use.
+- Replace `crc_begin()`, `crc_update()` and `crc_finish()` with a single `crc_update()` that takes the running CRC value, updates it with a buffer, and returns the new value. The device is only locked during the call.
+- Describe a CRC to drivers by its parameters: `{width, reflected, poly}`, in a struct that can be `const`. Drivers return `-ENOTSUP` for parameters the hardware can't handle.
+- Take a timeout, so a caller can get `-EBUSY` or `-EAGAIN` instead of blocking while the peripheral is in use.
+- Apply the initial value, the final XOR and any extra output reflection once in `subsys/crc`, rather than in each driver.
 - Let callers choose hardware or software at the call site, through either explicit `*_hw(dev, ...)` or explicit `*_sw(...)` functions in `sys/crc.h`. The existing functions keep their signatures and behaviour.
 
 Ideally, I'd like this to make it in time for v4.6.
@@ -96,22 +98,42 @@ Ideally, I'd like this to make it in time for v4.6.
 
 ```c
 struct crc_cfg {
-	uint8_t  width;     /* 7..32 */
+	uint8_t  width;     /* 1..32 */
 	bool     reflected; /* reflect input and output */
 	uint32_t poly;      /* unreflected, top bit is implicit */
-	uint32_t init;      /* unreflected initial value */
 };
 
-__syscall int crc_begin(const struct device *dev, const struct crc_cfg *cfg, k_timeout_t timeout);
-__syscall int crc_update(const struct device *dev, const void *buf, size_t len);
-__syscall int crc_finish(const struct device *dev, uint32_t *raw);
+/* *crc: running value, in the bit order of the result, without the final XOR */
+__syscall int crc_update(const struct device *dev, const struct crc_cfg *cfg, uint32_t *crc,
+			 const void *buf, size_t len, k_timeout_t timeout);
 ```
 
-- `crc_begin()` waits up to `timeout` for exclusive use of the device, returning `-EBUSY`/`-EAGAIN` as `k_sem_take()` does. The existing `sys/crc.h` functions pass `K_FOREVER`, which keeps today's behaviour for drivers that block. The [TI MSPM0 driver](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_ti_mspm0.c#L191-L194) currently returns `-EBUSY` instead of blocking, which the existing functions report as a CRC of 0. With `K_FOREVER` it waits instead. (Ambiq blocks on its own lock, but [returns `-EBUSY`](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_ambiq.c#L92-L95) if the engine is already enabled.)
-- Unsupported parameters return `-ENOTSUP`. Currently, some drivers return `-EINVAL` for an unsupported polynomial (e.g. [NXP](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_nxp.c#L67-L69)).
-- `crc_finish()` stores the register value in `*raw`, masked to `width` and before the final XOR.
-- No `type`. Width is passed explicitly because a polynomial alone doesn't encode it (`0x07` could be 8-bit or 16-bit).
-- No `state`. Every driver already holds a lock from `begin` to `finish`.
+`crc_update()` locks the device, loads `cfg` and `*crc`, feeds `buf`, writes the new value to `*crc` and unlocks. To process data in several pieces, call it again with the same `cfg` and `crc`:
+
+```c
+uint32_t crc = 0xFFFFFFFF;
+
+ret = crc_update(dev, &cfg, &crc, hdr, hdr_len, K_FOREVER);
+/* check ret */
+ret = crc_update(dev, &cfg, &crc, payload, payload_len, K_FOREVER);
+/* check ret */
+crc ^= 0xFFFFFFFF;
+```
+
+This is the shape of Linux's [`crc32_le()`](https://github.com/torvalds/linux/blob/v6.18/include/linux/crc32.h#L8-L31), which also takes the previous value and leaves the inversions to the caller. @mathieuchopstm [suggested a single `crc_update`](https://github.com/zephyrproject-rtos/zephyr/pull/74977#discussion_r1699605117) in #74977.
+
+- **Interleaving:** The caller holds all the state, so any number of calculations can share a device, and there is nothing to clean up if one is abandoned. A long buffer holds the device for the whole call; a caller that wants to let others in can split it.
+- **Timeout:** `timeout` limits the wait for the device, not the calculation. It returns `-EBUSY`/`-EAGAIN` as `k_sem_take()` does. The existing `sys/crc.h` functions pass `K_FOREVER`.
+- **Errors:** Unsupported parameters return `-ENOTSUP`. On any error `*crc` is unchanged, so the caller can retry, or continue the same calculation in software.
+- **Length:** Drivers accept any `len` and any alignment of `buf`. Drivers for peripherals that only take whole words feed those to the hardware, and finish the last 1–3 bytes with a shared bitwise software helper that takes a `crc_cfg`. A `len` of 0 leaves `*crc` unchanged.
+- **Width:** Passed explicitly because a polynomial alone doesn't encode it (`0x07` could be 8-bit or 16-bit).
+- **Fixed initial value:** Peripherals that always start from all-ones (STM32 F1/F2/F4/L1) can still continue from any `*crc`, by XORing `*crc ^ 0xFFFFFFFF` into the first word of data.
+- **Userspace:** One syscall, so one verification handler. The current `crc_*` syscalls have none, so they can't be used from user threads yet (noted in #127337).
+
+**Bit order of `*crc`:** The running value is in the same bit order as the result: bit-reversed when `reflected` is set, as in the reflected `sys/crc.h` functions (e.g. `crc16_reflect(poly, seed)`). Each driver converts it to and from the form its registers use.
+
+- [STM32](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_stm32.c#L157-L165), [NXP](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_nxp.c#L110-L113), [NXP LPC](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_nxp_lpc.c#L105-L112) and [Alif](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_alif.c#L190-L197) already treat the seed this way.
+- [SF32LB](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_sf32lb.c#L165) loads it as given, and [Silabs](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_silabs_gpcrc.c#L121) bit-reverses *all* 16-bit seeds, regardless of reflection. Both need fixing.
 
 **`subsys/crc`:** Algorithms are described by the full [RevEng CRC parameter set](https://reveng.sourceforge.io/crc-catalogue/legend.htm) (`width`, `poly`, `init`, `refin`, `refout`, `xorout`):
 
@@ -132,20 +154,16 @@ Each algorithm is a preset macro that yields a pointer to a `const` compound lit
 #define CRC_ALGO_CRC32_IEEE ((const struct crc_algo[]){ CRC_ALGO_INIT(32, 0x04C11DB7, ...) })
 ```
 
-`enum crc_type`, `crc_by_type()` and the `*_INIT_VAL` macros stay as they are. `subsys/crc` maps a `crc_algo` onto `crc_cfg`, then:
+`init` and `poly` are in unreflected form, as in the catalogue. `enum crc_type`, `crc_by_type()` and the `*_INIT_VAL` macros stay as they are. For a `crc_algo`, `subsys/crc`:
 
-- on peripherals with a 4-byte length unit, feeds the aligned part to the hardware and finishes the last 1–3 bytes in software from the raw result. This requires a small bitwise implementation that takes a `crc_algo`.
+- starts from `init`, bit-reversed when `refin` is set.
+- calls `crc_update()` with `reflected = refin`.
 - bit-reverses the result when `refout != refin` (`RBIT` where available).
-- applies `xorout` itself, so hardware complements such as NXP's `FXOR` are no longer used.
+- applies `xorout`, so hardware complements such as NXP's `FXOR` are not used.
 
-These steps run once per result, so doing them in software has a flat overhead, and drivers no longer implement them individually.
+These steps run once per result, so doing them in software has a flat overhead.
 
-**`init`:** Different peripherals have different expectations for bit ordering, so each driver converts `init` to the form its hardware expects. Currently, the reflected `sys/crc.h` functions (e.g. `crc16_reflect(poly, seed)`) take the seed bit-reversed (in the same form as the result), so a previous result can be passed straight back in. `subsys/crc` reverses it before passing it to the driver.
-
-- Currently, the bit ordering is undefined, but the recent fixes settle on the bit order of the result: [STM32](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_stm32.c#L157-L165), [NXP](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_nxp.c#L110-L113), [NXP LPC](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_nxp_lpc.c#L105-L112) and [Alif](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_alif.c#L190-L197) each bit-reverse the seed when the output is reflected. [SF32LB](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_sf32lb.c#L165) loads it as given, and [Silabs](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_silabs_gpcrc.c#L121) bit-reverses *all* 16-bit seeds, regardless of reflection.
-- With `init` always unreflected, like `poly`, the reversal in those four drivers is replaced by the single one in `subsys/crc`.
-
-**`sys/crc.h`:** The existing functions are unchanged, and `CONFIG_CRC_HW_HANDLER` plus the per-algorithm `CONFIG_CRC*` options still decide at build time which of them use the hardware, bounded by `CRC_DRIVER_HAS_*`. `CRC_DRIVER_HAS_*` only controls which functions use the hardware, and doesn't limit what `crc_begin()` accepts. Call-site selection can come from either (or both) of two sets of explicit functions:
+**`sys/crc.h`:** The existing functions are unchanged, and `CONFIG_CRC_HW_HANDLER` plus the per-algorithm `CONFIG_CRC*` options still decide at build time which of them use the hardware, bounded by `CRC_DRIVER_HAS_*`. `CRC_DRIVER_HAS_*` only controls which functions use the hardware, and doesn't limit what `crc_update()` accepts. Call-site selection can come from either (or both) of two sets of explicit functions:
 
 *1. Explicit hardware functions (`*_hw`)*, generic over `crc_algo`:
 
@@ -163,7 +181,7 @@ ret = crc_compute_hw(dev, CRC_ALGO_CRC32_IEEE, buf, len, &crc, K_NO_WAIT);
 - `crc_compute_update_hw()` takes the previous result, and `subsys/crc` undoes the final XOR and output reflection before continuing. That gives one convention for every algorithm, where the existing functions differ (`crc32_ieee_update()` undoes the XOR itself, `crc16_ccitt()` takes the reflected register value).
 - The caller passes the device, so there can be several instances and no dependency on `zephyr,crc`.
 - They return an error code, so `-ENOTSUP` reaches the caller. They also take a timeout, so the caller can decide whether to wait for the peripheral or fall back to software.
-- They are inline helpers over `crc_begin`/`crc_update`/`crc_finish`, not new syscalls.
+- They are inline helpers over `crc_update()`, not new syscalls.
 
 *2. Explicit software functions (`*_sw`)*, for every algorithm:
 
@@ -188,12 +206,14 @@ This changes `drivers/crc/` (all nine in-tree drivers), `subsys/crc/`, `include/
 
 - **`*_hw`, `*_sw`, or both?** Both give callers a per-call choice. `*_hw` adds two generic functions with error codes and a device argument. `*_sw` adds one function per algorithm, reusing the existing signatures and table-driven implementations (see Proposed Change).
 - **Should the driver support `refin != refout`?** Proposal: no, `subsys/crc` fixes the output. If reviewers prefer, `crc_cfg` can carry both flags, and hardware that can't mix them returns `-ENOTSUP`.
-- **Should a higher-priority caller be able to preempt a calculation in progress?** Some peripherals expose their internal state: STM32 can read the running CRC from `CRC_DR` and reload it through `CRC_INIT` (RM0456 §24.3.3), so a calculation could be saved and restored. Proposal: out of scope. The timeout on `crc_begin()` lets the caller choose to wait or use software.
-- **Are three syscalls per computation too many under userspace?** The current `crc_*` syscalls have no verification handlers, so they can't be used from user threads yet (noted in #127337). Those are needed either way. Proposal: keep three for now. A one-shot syscall can be added later without changing anything above.
+- **Is it acceptable to configure the peripheral on every `crc_update()`?** This adds a few register writes per call, which only matters for many small pieces, where software is likely the better choice. The existing `sys/crc.h` functions [already configure it on every call](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/subsys/crc/crc_hardware.c#L21-L46). Proposal: yes.
+- **What should `crc_update()` do in an ISR?** `K_NO_WAIT` avoids waiting for the device, but a driver may still sleep during the calculation, e.g. [STM32 waiting for DMA](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crc/crc_stm32.c#L219-L220). Proposal: allow ISRs with `K_NO_WAIT`, and require drivers to use a path that doesn't sleep, or return `-EWOULDBLOCK`.
+- **Out of scope:** CRCs wider than 32 bits, messages that aren't a whole number of bytes, asynchronous completion, and CRC units built into DMA or SPI controllers.
 
 ### Alternatives Considered
 
+- **`begin`/`update`/`finish`:** The shape of the current driver API, [requested by @pdgendt in #74977](https://github.com/zephyrproject-rtos/zephyr/pull/74977#discussion_r1653106190), and also used by [Mbed OS](https://github.com/ARMmbed/mbed-os/blob/mbed-os-6.17.0/hal/include/hal/crc_api.h) and Zephyr's [crypto hash API](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/include/zephyr/crypto/hash.h#L79). It configures the peripheral once per calculation. With the running value in the peripheral, the device has to stay locked between calls. Crypto drivers such as [Infineon](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crypto/crypto_infineon_mxcrypto.c#L840) and [Bouffalo Lab](https://github.com/zephyrproject-rtos/zephyr/blob/98759f5efe1a46aad65091bb4d4bdafb55cbd526/drivers/crypto/crypto_bflb_sec_eng_sha.c#L207) avoid that by keeping the state in a session and locking only for each operation. That suits a hash, whose state is a digest, a partial block and a length. A CRC's state fits in a `uint32_t`, so the caller can hold it without a session to allocate and free. If a session is preferred, `crc_ctx` could hold the configuration and running value, with the device locked only inside `update`.
 - **Per-algorithm hardware functions** (`crc32_ieee_hw()`, `crc16_ccitt_hw()`, …) mirroring the existing names. They read like the existing API, but add a function per algorithm and are thin wrappers over `crc_compute_hw()` with a preset. They could be added on top if people want them.
 - **A length threshold in the existing functions:** Buffers shorter than a Kconfig-set length use software, longer ones use the hardware. No API change, but it only accounts for time, not contention for the peripheral. It's compatible with this proposal and could be added on top.
-- **Runtime fallback in the existing functions:** (try the hardware, fall back on `-ENOTSUP`). Every unsupported call starts with a failing `begin`, which is a syscall under userspace. The build-time selection @thenguyenyf pointed to in #108761 avoids that. A fallback in `subsys/crc` was also tried in #124090 and dropped; [@thenguyenyf's view there](https://github.com/zephyrproject-rtos/zephyr/pull/124090#discussion_r4942428075) is that drivers should return an error for what they don't support, and the application should use the software library.
+- **Runtime fallback in the existing functions:** (try the hardware, fall back on `-ENOTSUP`). Every unsupported call starts with a failing `crc_update()`, which is a syscall under userspace. The build-time selection @thenguyenyf pointed to in #108761 avoids that. A fallback in `subsys/crc` was also tried in #124090 and dropped; [@thenguyenyf's view there](https://github.com/zephyrproject-rtos/zephyr/pull/124090#discussion_r4942428075) is that drivers should return an error for what they don't support, and the application should use the software library.
 - **Describe all capabilities in Kconfig:** (e.g. `HAS_CRC16_ANY`). Kconfig can't easily express "any 16-bit polynomial, but reflection only on both sides", or differences between parts that share a compatible, like RA0E1. @thenguyenyf also [objected to capability-only symbols](https://github.com/zephyrproject-rtos/zephyr/pull/124090#discussion_r4944685437) in #124090.
